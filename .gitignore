@@ -1,0 +1,10 @@
+/target/
+__pycache__/
+*.pyc
+.env*
+.dev.vars*
+.secrets*
+*.pem
+*.key
+*.p12
+.DS_Store
