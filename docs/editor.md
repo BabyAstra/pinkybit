@@ -1,0 +1,11 @@
+# Editor protocol
+
+Build with `cargo build --release --locked`. Configure a stdio LSP client to launch the absolute path to `target/release/pinkybit` with the single argument `lsp` for `*.pb`. No separate daemon, network listener or package installation is needed for Pinkybit. The transport follows the [LSP 3.17 base protocol](https://github.com/microsoft/language-server-protocol/blob/gh-pages/_specifications/lsp/3.17/specification.md#base-protocol).
+
+- The server handles open, full text change and close. A change must have a newer document version. The newest accepted text is checked in memory. An invalid document publishes the first compiler diagnostic and loses its old semantic answers. Fixing it publishes an empty diagnostic list and restores queries.
+- Coordinates use zero-based lines and [UTF-16 code units](https://github.com/microsoft/language-server-protocol/blob/gh-pages/_specifications/lsp/3.17/types/position.md). Compiler byte spans remain available in diagnostic data. LF, CRLF and CR are supported.
+- Document symbols, signature hover, definition and references work for declared functions and their resolved calls, including contracts. Each URI describes an independent single-file program. Locals, comments and builtin names are excluded from function navigation.
+- [Rename](https://github.com/microsoft/language-server-protocol/blob/gh-pages/_specifications/lsp/3.17/language/rename.md) validates the same candidate as the agent protocol. For clients advertising prepare support the server reports a preparatory name range. It returns versioned document edits when supported, otherwise a changes map. A collision, invalid name or attempt to rename main fails. Only the client applies changes. To undo, the client restores its previous text and sends that text with a newer version.
+- Requests run serially. Headers are limited to 8 KiB and content to 16 MiB. Malformed JSON in a valid frame yields a parse error. Invalid framing terminates the stream. There is no background indexing, on-disk editing, autocomplete or cross-document analysis.
+
+Run `cargo test --locked --test lsp` to exercise two real CLI sessions, including malformed JSON, recovery from invalid code, stale updates, multibyte offsets, edits and shutdown. Individual IDE clients have not been certified.
