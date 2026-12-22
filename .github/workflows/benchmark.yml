@@ -1,0 +1,31 @@
+name: Pinkybit edit benchmark
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      warm: ${{ steps.measure.outputs.warm }}
+      fresh: ${{ steps.measure.outputs.fresh }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: cargo test --locked && cargo build --release --locked
+      - id: measure
+        run: python3 -B benchmarks/report.py
+  result:
+    needs: measure
+    # A public, read-only result that Astragentic can retrieve without a GitHub key.
+    name: Pinkybit v1 | 201 functions | 30 trials | warm ${{ needs.measure.outputs.warm }} us | fresh ${{ needs.measure.outputs.fresh }} us
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - run: echo "Full measurements are in the workflow summary."

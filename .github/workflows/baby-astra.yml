@@ -1,0 +1,72 @@
+name: Baby Astra
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 9 * * *'
+permissions: {}
+concurrency:
+  group: baby-astra
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    if: github.ref == 'refs/heads/main' && !github.event.repository.fork && vars.ASTRA_ENABLED == 'true' && vars.ASTRA_MINT != '' && vars.ASTRA_MODEL != '' && (github.event_name == 'workflow_dispatch' || vars.ASTRA_DAILY == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      candidate: ${{ steps.generate.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: python3 -B lab/test_astra.py
+      - id: generate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASTRA_MINT: ${{ vars.ASTRA_MINT }}
+          ASTRA_MODEL: ${{ vars.ASTRA_MODEL }}
+          ASTRA_VENICE_KEY: ${{ secrets.ASTRA_VENICE_KEY }}
+        run: python3 -I lab/astra.py propose
+
+  verify:
+    needs: propose
+    if: needs.propose.outputs.candidate != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: docker build -f lab/Dockerfile -t pinkybit-check .
+      - env:
+          CANDIDATE: ${{ needs.propose.outputs.candidate }}
+        run: python3 -I lab/astra.py stage
+      - name: Require a regression and a green suite in isolation
+        run: |
+          timeout 360 docker run --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 3g --cpus 2 \
+            --tmpfs /tmp:rw,exec,nosuid,nodev,size=2g,mode=1777 \
+            --mount "type=bind,src=$RUNNER_TEMP/proposal,dst=/proposal,readonly" \
+            pinkybit-check >/dev/null 2>&1
+
+  draft:
+    needs: [propose, verify]
+    if: needs.verify.result == 'success' && needs.propose.outputs.candidate != '' && vars.ASTRA_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - env:
+          CANDIDATE: ${{ needs.propose.outputs.candidate }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I lab/astra.py publish
